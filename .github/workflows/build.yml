@@ -1,0 +1,153 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+env:
+  SING_BOX_VERSION: v1.13.21
+  GOMOBILE_VERSION: v0.1.12
+  LIBBOX_TAGS: with_gvisor,with_quic,with_wireguard,with_utls,with_clash_api,badlinkname,tfogo_checklinkname0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      # ---------- sing-box core (libbox.aar) — built once, then cached ----------
+      - name: Restore libbox cache
+        id: libbox
+        uses: actions/cache/restore@v4
+        with:
+          path: libbox-out
+          key: libbox-${{ env.SING_BOX_VERSION }}-arm64-arm-r1
+
+      - name: Setup Go
+        if: steps.libbox.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+
+      - name: Setup NDK
+        if: steps.libbox.outputs.cache-hit != 'true'
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r28
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Build libbox.aar (sing-box ${{ env.SING_BOX_VERSION }})
+        if: steps.libbox.outputs.cache-hit != 'true'
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          NDK: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -e
+          mkdir -p libbox-out
+          git clone --depth 1 -b "$SING_BOX_VERSION" https://github.com/SagerNet/sing-box sb
+          cd sb
+          go install -v github.com/sagernet/gomobile/cmd/gomobile@$GOMOBILE_VERSION
+          go install -v github.com/sagernet/gomobile/cmd/gobind@$GOMOBILE_VERSION
+          export PATH="$PATH:$(go env GOPATH)/bin:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          VER="${SING_BOX_VERSION#v}"
+          gomobile bind -v -o ../libbox-out/libbox.aar \
+            -target android/arm64,android/arm -androidapi 23 \
+            -javapkg=io.nekohasekai -libname=box \
+            -trimpath -buildvcs=false \
+            -ldflags "-X github.com/sagernet/sing-box/constant.Version=$VER -X internal/godebug.defaultGODEBUG=multipathtcp=0 -s -w -buildid= -checklinkname=0" \
+            -tags "$LIBBOX_TAGS" \
+            ./experimental/libbox
+          ls -la ../libbox-out
+
+      - name: Save libbox cache
+        if: steps.libbox.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: libbox-out
+          key: libbox-${{ env.SING_BOX_VERSION }}-arm64-arm-r1
+
+      - name: Use libbox
+        run: |
+          mkdir -p android/app/libs
+          cp libbox-out/libbox.aar android/app/libs/
+          ls -la android/app/libs
+
+      # ---------- APK ----------
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      # Same signing key on every build so a new APK installs over the old one.
+      # Preferred: repository secret BARQ_SIGNING = "<password>|<base64 of barq.jks>".
+      # Without it, a key is generated once and kept in the Actions cache.
+      - name: Restore signing key cache
+        id: kscache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.barq-ks
+          key: barq-signing-key-v1
+
+      - name: Signing key
+        env:
+          BARQ_SIGNING: ${{ secrets.BARQ_SIGNING }}
+        run: |
+          KSDIR="$HOME/.barq-ks"
+          mkdir -p "$KSDIR"
+          KS="$KSDIR/barq.jks"
+          if [ -n "$BARQ_SIGNING" ]; then
+            PW="${BARQ_SIGNING%%|*}"
+            printf '%s' "${BARQ_SIGNING#*|}" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/barq.jks"
+            KS="$RUNNER_TEMP/barq.jks"
+            echo "using the BARQ_SIGNING secret"
+          elif [ -f "$KS" ] && [ -f "$KSDIR/pw" ]; then
+            PW="$(cat "$KSDIR/pw")"
+            echo "using the cached signing key"
+          else
+            PW="barq$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+            printf '%s' "$PW" > "$KSDIR/pw"
+            keytool -genkeypair -keystore "$KS" -storepass "$PW" -keypass "$PW" -alias barq -keyalg RSA -keysize 2048 -validity 20000 -dname "CN=Barq VPN, O=Ali, C=IQ"
+            echo "generated a new signing key (kept in the Actions cache)"
+          fi
+          echo "::add-mask::$PW"
+          echo "BARQ_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          echo "BARQ_KEYSTORE_PASS=$PW" >> "$GITHUB_ENV"
+
+      - name: Save signing key cache
+        if: steps.kscache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.barq-ks
+          key: barq-signing-key-v1
+
+      - name: Build release APK
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk out/BarqVPN-v1.0.${{ github.run_number }}.apk
+          ls -la out
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: برق VPN v1.0.${{ github.run_number }}
+          files: out/*.apk
+          body: 'APK مبني تلقائياً. حمّل الملف وثبّته على أندرويد.'
