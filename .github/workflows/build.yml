@@ -88,6 +88,13 @@ jobs:
           cp libbox-out/libbox.aar android/app/libs/
           ls -la android/app/libs
 
+      - name: Upload libbox API sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: libbox-api
+          path: libbox-out/libbox-sources.jar
+          retention-days: 5
+
       # ---------- APK ----------
       - uses: gradle/actions/setup-gradle@v4
         with:
