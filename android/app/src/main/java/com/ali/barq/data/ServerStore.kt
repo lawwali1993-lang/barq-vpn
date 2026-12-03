@@ -82,6 +82,8 @@ object ServerStore {
                     link = p[11], name = p[10], proto = p[4], host = p[5], port = p[6].toIntOrNull() ?: 0,
                     transport = p[7], security = p[8], key = p[9], country = p[0], source = p[3],
                     ping = p[1].toIntOrNull() ?: Node.PING_UNTESTED, pingAt = p[2].toLongOrNull() ?: 0L,
+                    okAt = p.getOrNull(12)?.toLongOrNull() ?: 0L, okDelay = p.getOrNull(13)?.toIntOrNull() ?: 0,
+                    badAt = p.getOrNull(14)?.toLongOrNull() ?: 0L,
                 )
             )
         }
@@ -95,7 +97,8 @@ object ServerStore {
                 w.append(n.country).append('\t').append(n.ping.toString()).append('\t').append(n.pingAt.toString()).append('\t')
                     .append(clean(n.source)).append('\t').append(n.proto).append('\t').append(clean(n.host)).append('\t')
                     .append(n.port.toString()).append('\t').append(clean(n.transport)).append('\t').append(clean(n.security)).append('\t')
-                    .append(n.key).append('\t').append(clean(n.name)).append('\t').append(clean(n.link)).append('\n')
+                    .append(n.key).append('\t').append(clean(n.name)).append('\t').append(clean(n.link)).append('\t')
+                    .append(n.okAt.toString()).append('\t').append(n.okDelay.toString()).append('\t').append(n.badAt.toString()).append('\n')
             }
         }
         tmp.renameTo(File(dir, name))
@@ -128,8 +131,28 @@ object ServerStore {
 
     fun freeAge(): Long = System.currentTimeMillis() - Prefs.getLong("freeUpdatedAt")
 
-    suspend fun refreshFree(force: Boolean = false): Int = withContext(Dispatchers.IO) {
+    private val refreshMutex = Mutex()
+
+    @Volatile
+    private var downloaded = false
+
+    /** Downloads the free lists; the speed sample then runs in the background. */
+    suspend fun refreshFree(force: Boolean = false): Int {
+        val n = refreshMutex.withLock {
+            downloaded = false
+            refreshFreeLocked(force)
+        }
+        if (downloaded) {
+            downloaded = false
+            scope.launch { pingSample() }
+        }
+        return n
+    }
+
+    private suspend fun refreshFreeLocked(force: Boolean): Int = withContext(Dispatchers.IO) {
         if (!force && free.value.isNotEmpty() && freeAge() < FREE_TTL) return@withContext free.value.size
+        // a refresh that just finished (e.g. started by the app launch) is good enough
+        if (force && free.value.isNotEmpty() && freeAge() < 60_000) return@withContext free.value.size
         progress.value = Progress(true, "تحميل السيرفرات المجانية…", 0, FreeSources.ALL.size)
         val done = AtomicInteger(0)
         val results = coroutineScope {
@@ -158,7 +181,7 @@ object ServerStore {
                     if (merged.containsKey(n.key)) continue
                     val old = previous[n.key]
                     n.country = Countries.fromName(n.name).ifEmpty { old?.country ?: "" }
-                    if (old != null) { n.ping = old.ping; n.pingAt = old.pingAt }
+                    if (old != null) { n.ping = old.ping; n.pingAt = old.pingAt; n.okAt = old.okAt; n.okDelay = old.okDelay; n.badAt = old.badAt }
                     merged[n.key] = n
                 }
             }
@@ -174,7 +197,7 @@ object ServerStore {
         Prefs.putLong("freeUpdatedAt", System.currentTimeMillis())
         saveFree()
         progress.value = Progress()
-        pingSample()
+        downloaded = true
         free.value.size
     }
 
@@ -183,7 +206,7 @@ object ServerStore {
         val byCc = free.value.filter { !it.udpBased }.groupBy { it.country }
         val pick = ArrayList<Node>()
         for ((cc, list) in byCc) {
-            val sorted = list.sortedWith(compareBy<Node> { rank(it) }.thenBy { Math.random() })
+            val sorted = list.shuffled().sortedBy { rank(it) }
             pick.addAll(sorted.take(if (cc.isEmpty()) 300 else 25))
         }
         pingNodes(pick.take(1500), "قياس سرعة السيرفرات…")
@@ -312,7 +335,7 @@ object ServerStore {
             val prev = mine.value.filter { it.source == "sub:$id" }.associateBy { it.key }
             nodes.forEach { n ->
                 n.country = Countries.fromName(n.name).ifEmpty { prev[n.key]?.country ?: "" }
-                prev[n.key]?.let { n.ping = it.ping; n.pingAt = it.pingAt }
+                prev[n.key]?.let { n.ping = it.ping; n.pingAt = it.pingAt; n.okAt = it.okAt; n.okDelay = it.okDelay; n.badAt = it.badAt }
             }
             mine.value = mine.value.filter { it.source != "sub:$id" } + nodes
             saveMine()
@@ -335,6 +358,16 @@ object ServerStore {
     suspend fun deleteNode(key: String) {
         mine.value = mine.value.filter { it.key != key }
         saveMine()
+    }
+
+    /** Remembers which servers the core verified (or failed) so the next connection tries good ones first. */
+    fun recordResults(results: List<Pair<Node, Int>>) {
+        val now = System.currentTimeMillis()
+        for ((n, delay) in results) {
+            if (delay > 0) { n.okAt = now; n.okDelay = delay } else n.badAt = now
+        }
+        touch()
+        scope.launch { saveFree(); saveMine() }
     }
 
     fun setWarp(link: String?) {

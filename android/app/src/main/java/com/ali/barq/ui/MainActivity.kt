@@ -81,6 +81,16 @@ class MainActivity : ComponentActivity() {
                 cmd.startsWith("connect:") -> { Prefs.setSelection(cmd.removePrefix("connect:")); if (Vpn.isActive) Vpn.reload(this) else connect() }
                 cmd == "stop" -> Vpn.stop(this)
                 cmd.startsWith("tab:") -> navTab.value = cmd.removePrefix("tab:").toIntOrNull() ?: 0
+                cmd == "speed" -> ServerStore.scope.launch {
+                    try {
+                        val t0 = System.nanoTime()
+                        val body = com.ali.barq.core.Http.get("https://speed.cloudflare.com/__down?bytes=10000000", 60000, maxBytes = 11_000_000)
+                        val sec = (System.nanoTime() - t0) / 1e9
+                        Log.i("BARQ_E2E", "SPEED bytes=${body.length} sec=${"%.2f".format(sec)} mbps=${"%.1f".format(body.length * 8 / sec / 1e6)}")
+                    } catch (e: Exception) {
+                        Log.i("BARQ_E2E", "SPEED failed ${e.message}")
+                    }
+                }
             }
             return
         }

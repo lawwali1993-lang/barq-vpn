@@ -18,15 +18,15 @@ object Connector {
     class Plan(val config: String, val tags: Map<String, Node>, val label: String, val hasMore: Boolean)
 
     fun selectionLabel(sel: String): String = when {
-        sel == "warp" -> "☁️ Cloudflare WARP"
-        sel == "free:auto" -> "⚡ أسرع سيرفر مجاني"
-        sel.startsWith("free:") -> sel.removePrefix("free:").let { "${Countries.flag(it)} ${Countries.nameAr(it)}" }
-        sel == "mine:auto" -> "⭐ أسرع سيرفراتي"
+        sel == "warp" -> "Cloudflare WARP"
+        sel == "free:auto" -> "أسرع سيرفر مجاني"
+        sel.startsWith("free:") -> Countries.nameAr(sel.removePrefix("free:"))
+        sel == "mine:auto" -> "أسرع سيرفراتي"
         sel.startsWith("mine:") -> ServerStore.mine.value.firstOrNull { it.key == sel.removePrefix("mine:") }?.name ?: "سيرفري"
         else -> sel
     }
 
-    suspend fun prepare(batch: Int): Plan {
+    suspend fun prepare(batch: Int, carry: List<Node> = emptyList()): Plan {
         ServerStore.loaded.first { it }
         val sel = Prefs.s.selection
         val size = Prefs.s.groupSize.coerceIn(5, 50)
@@ -57,7 +57,7 @@ object Connector {
                 if (pool.isEmpty()) throw IllegalStateException("لا توجد سيرفرات لهذه الدولة حالياً. حدّث القائمة أو اختر دولة أخرى.")
                 if (batch == 0) freshen(pool)
                 val ordered = order(pool)
-                nodes = ordered.drop(batch * size).take(size)
+                nodes = withCarry(carry, ordered.drop(batch * size).take(size))
                 hasMore = ordered.size > (batch + 1) * size
             }
             sel.startsWith("mine:") -> {
@@ -67,7 +67,7 @@ object Connector {
                 if (key == "auto") {
                     if (batch == 0) freshen(mine)
                     val ordered = order(mine)
-                    nodes = ordered.drop(batch * size).take(size)
+                    nodes = withCarry(carry, ordered.drop(batch * size).take(size))
                     hasMore = ordered.size > (batch + 1) * size
                 } else {
                     val n = mine.firstOrNull { it.key == key } ?: throw IllegalStateException("السيرفر المختار غير موجود")
@@ -80,12 +80,30 @@ object Connector {
         return build(nodes, selectionLabel(sel), hasMore)
     }
 
-    /** Alive first (fastest first), then untested, UDP-based protocols interleaved, failed last. */
+    private fun withCarry(carry: List<Node>, batchNodes: List<Node>): List<Node> {
+        val keys = carry.map { it.key }.toHashSet()
+        return carry + batchNodes.filter { it.key !in keys }
+    }
+
+    private const val HOUR = 60L * 60 * 1000
+
+    /**
+     * Servers verified working recently first (lowest delay), then TCP-reachable (fastest first),
+     * then untested with UDP-based protocols interleaved, then unreachable; recently failed ones last.
+     */
     private fun order(pool: List<Node>): List<Node> {
-        val alive = pool.filter { it.ping > 0 }.sortedBy { it.ping }
-        val untested = pool.filter { it.ping == Node.PING_UNTESTED && !it.udpBased }.shuffled()
-        val udp = pool.filter { it.udpBased && it.ping == Node.PING_UNTESTED }.shuffled()
+        val now = System.currentTimeMillis()
+        fun recentBad(n: Node) = n.badAt > n.okAt && now - n.badAt < 6 * HOUR
+        val bad = pool.filter { recentBad(it) }
+        val rest = pool.filter { !recentBad(it) }
+        val verified = rest.filter { it.okAt > 0 && now - it.okAt < 24 * HOUR }.sortedBy { it.okDelay }
+        val vkeys = verified.map { it.key }.toHashSet()
+        val others = rest.filter { it.key !in vkeys }
+        val alive = others.filter { it.ping > 0 }.sortedBy { it.ping }
+        val untested = others.filter { it.ping == Node.PING_UNTESTED && !it.udpBased }.shuffled()
+        val udp = others.filter { it.udpBased && it.ping == Node.PING_UNTESTED }.shuffled()
         val out = ArrayList<Node>(pool.size)
+        out.addAll(verified)
         out.addAll(alive)
         // mix a few UDP-based servers (hysteria2/tuic/wireguard) into each batch
         val ui = udp.iterator()
@@ -94,7 +112,8 @@ object Connector {
             if (i % 5 == 4 && ui.hasNext()) out.add(ui.next())
         }
         while (ui.hasNext()) out.add(ui.next())
-        out.addAll(pool.filter { it.ping == Node.PING_FAILED && !it.udpBased })
+        out.addAll(others.filter { it.ping == Node.PING_FAILED && !it.udpBased })
+        out.addAll(bad.sortedByDescending { it.okAt })
         return out
     }
 

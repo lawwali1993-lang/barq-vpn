@@ -14,6 +14,11 @@ data class Node(
     var source: String = "",
     var ping: Int = PING_UNTESTED,
     var pingAt: Long = 0L,
+    /** Last time the core verified this server works end-to-end (url test), and its delay. */
+    var okAt: Long = 0L,
+    var okDelay: Int = 0,
+    /** Last time the core's url test failed through this server. */
+    var badAt: Long = 0L,
 ) {
     /** UDP-based protocols cannot be measured with a TCP connect; sing-box measures them after connecting. */
     val udpBased: Boolean get() = proto == "hysteria2" || proto == "tuic" || proto == "wireguard"

@@ -27,7 +27,13 @@ object Vpn {
     @Volatile
     var tagMap: Map<String, Node> = emptyMap()
 
-    val selectedNode: Node? get() = tagMap[selected.value]
+    /** The server the url-test group is using; falls back to the fastest working one while selection catches up. */
+    fun currentItem(): Item? {
+        val list = items.value
+        return list.firstOrNull { it.tag == selected.value && it.delay > 0 }
+            ?: list.filter { it.delay > 0 }.minByOrNull { it.delay }
+            ?: list.firstOrNull { it.tag == selected.value }
+    }
 
     fun start(ctx: Context) {
         error.value = ""

@@ -120,7 +120,9 @@ fun HomeScreen(onToggle: () -> Unit, onPickLocation: () -> Unit) {
 
         if (phase == Vpn.Phase.CONNECTED || phase == Vpn.Phase.CONNECTING) {
             Spacer(Modifier.height(10.dp))
-            val sel = items.firstOrNull { it.tag == selectedTag }
+            val sel = items.firstOrNull { it.tag == selectedTag && it.delay > 0 }
+                ?: items.filter { it.delay > 0 }.minByOrNull { it.delay }
+                ?: items.firstOrNull { it.tag == selectedTag }
             val working = items.count { it.delay > 0 }
             Panel(Modifier.fillMaxWidth()) {
                 Column {

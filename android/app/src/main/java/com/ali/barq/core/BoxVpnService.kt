@@ -114,7 +114,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             instance = this
             ServerStore.protector = { s -> protect(s) }
             NetworkMonitor.start()
-            NetworkMonitor.onNetworkChanged = { scope.launch { delay(1500); checkExit() } }
+            NetworkMonitor.onNetworkChanged = { if (verified) scope.launch { delay(2000); checkExit() } }
             batch = 0
             val plan = Connector.prepare(batch)
             val server = CommandServer(this, this)
@@ -164,68 +164,106 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-    /** Watches url-test results; if nothing in the batch works, moves to the next batch of servers automatically. */
+    /**
+     * Self-healing loop: waits for the core's url test, verifies real traffic through the tunnel,
+     * and if nothing in the batch works moves to the next batch (keeping any working server found so far).
+     */
     private fun startWatch() {
         watchJob?.cancel()
+        verified = false
         watchJob = scope.launch {
             delay(1500)
             status.urlTest()
             var waited = 0
+            var recorded = false
             while (isActive) {
                 delay(1000)
                 waited++
                 val items = Vpn.items.value
-                val ok = items.any { it.delay > 0 }
-                if (ok) {
-                    Vpn.message.value = ""
-                    Log.i("BARQ_E2E", "OK after ${waited}s batch=$batch delays=" + items.filter { it.delay > 0 }.joinToString(",") { it.delay.toString() })
-                    checkExit()
-                    break
-                }
+                val working = items.filter { it.delay > 0 }
                 val allTested = items.isNotEmpty() && items.all { it.tested }
-                if ((allTested && waited >= 6) || waited >= 25) {
-                    if (currentHasMore && batch < Connector.MAX_BATCHES - 1) {
-                        batch++
-                        Log.i("BARQ_E2E", "ROTATE to batch $batch")
-                        Vpn.message.value = "السيرفرات السابقة لا تعمل — تجربة مجموعة أخرى (${batch + 1})…"
-                        val switched = lock.withLock {
-                            try { apply(Connector.prepare(batch)); true } catch (e: Throwable) {
-                                Vpn.error.value = e.message ?: "تعذّر تبديل المجموعة"; false
-                            }
-                        }
-                        if (!switched) break
-                        delay(1500)
-                        status.urlTest()
-                        waited = 0
-                    } else {
+                if (allTested && !recorded) {
+                    recorded = true
+                    ServerStore.recordResults(items.mapNotNull { i -> i.node?.let { it to i.delay } })
+                }
+                val good = working.any { it.delay in 1..2500 }
+                val acceptSlow = working.isNotEmpty() && (allTested || waited >= 12) && !(currentHasMore && batch < Connector.MAX_BATCHES - 1)
+                if (good || acceptSlow) {
+                    Vpn.message.value = "التحقق من الاتصال…"
+                    Log.i("BARQ_E2E", "OK after ${waited}s batch=$batch delays=" + working.joinToString(",") { it.delay.toString() })
+                    if (checkExit()) {
+                        verified = true
                         Vpn.message.value = ""
-                        Vpn.error.value = "لم يستجب أي سيرفر. جرّب دولة أخرى أو WARP، أو حدّث القائمة."
-                        Log.i("BARQ_E2E", "NOSERVER batch=$batch")
+                        if (!recorded) {
+                            recorded = true
+                            ServerStore.recordResults(working.mapNotNull { i -> i.node?.let { it to i.delay } })
+                        }
                         break
                     }
+                    Log.i("BARQ_E2E", "VERIFY failed batch=$batch")
+                    // url test passed but real traffic does not flow: drop these servers and try the next batch
+                    ServerStore.recordResults(working.mapNotNull { i -> i.node?.let { it to 0 } })
+                    if (!rotate(emptyList())) break
+                    waited = 0; recorded = false
+                    continue
+                }
+                if ((allTested && waited >= 6) || waited >= 25) {
+                    val carry = working.sortedBy { it.delay }.take(3).mapNotNull { it.node }
+                    if (!rotate(carry)) break
+                    waited = 0; recorded = false
                 }
             }
         }
     }
 
-    private suspend fun checkExit() {
-        if (commandServer == null) return
+    @Volatile
+    private var verified = false
+
+    /** Loads the next batch of servers; returns false when there is nothing left to try. */
+    private suspend fun rotate(carry: List<com.ali.barq.data.Node>): Boolean {
+        if (!(currentHasMore && batch < Connector.MAX_BATCHES - 1)) {
+            Vpn.message.value = ""
+            Vpn.error.value = "لم يستجب أي سيرفر. جرّب دولة أخرى أو WARP، أو حدّث القائمة."
+            Log.i("BARQ_E2E", "NOSERVER batch=$batch")
+            return false
+        }
+        batch++
+        Log.i("BARQ_E2E", "ROTATE to batch $batch carry=${carry.size}")
+        Vpn.message.value = "تجربة مجموعة سيرفرات أخرى (${batch + 1})…"
+        val switched = lock.withLock {
+            try { apply(Connector.prepare(batch, carry)); true } catch (e: Throwable) {
+                Vpn.error.value = e.message ?: "تعذّر تبديل المجموعة"; false
+            }
+        }
+        if (!switched) return false
+        delay(1500)
+        status.urlTest()
+        return true
+    }
+
+    private val traceUrls = listOf("https://www.cloudflare.com/cdn-cgi/trace", "https://1.1.1.1/cdn-cgi/trace", "https://cloudflare.com/cdn-cgi/trace")
+
+    /** Fetches the public IP/country through the tunnel. Returns false if no traffic gets through. */
+    private suspend fun checkExit(): Boolean {
+        if (commandServer == null) return false
         for (attempt in 0 until 3) {
             try {
-                val text = Http.get("https://www.cloudflare.com/cdn-cgi/trace", 10000)
+                val text = Http.get(traceUrls[attempt % traceUrls.size], 8000)
                 val map = text.lines().filter { it.contains('=') }.associate { it.substringBefore('=') to it.substringAfter('=') }
                 val ip = map["ip"] ?: ""
                 val cc = map["loc"] ?: ""
                 if (ip.isNotEmpty()) {
                     Vpn.exit.value = Vpn.Exit(ip, if (cc == "XX" || cc == "T1") "" else cc)
-                    val node = Vpn.selectedNode
+                    val node = Vpn.currentItem()?.node
                     Log.i("BARQ_E2E", "EXIT ip=$ip cc=$cc sel=${Prefs.s.selection} via=${node?.protoLabel}/${node?.transport} name=${node?.name} working=${Vpn.items.value.count { it.delay > 0 }}/${Vpn.items.value.size}")
-                    return
+                    return true
                 }
             } catch (e: Exception) {
-                delay(2000)
+                Log.w(TAG, "exit check failed: ${e.message}")
+                delay(1500)
             }
         }
+        return false
     }
 
     private suspend fun stopVpn() = lock.withLock {
