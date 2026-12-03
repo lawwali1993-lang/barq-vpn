@@ -104,7 +104,7 @@ fun SettingsScreen(onOpenApps: () -> Unit) {
                 Text("عدد السيرفرات التي تُختبر معاً", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                 Text("أكثر = فرصة أعلى لإيجاد سيرفر ممتاز، أقل = اتصال أخف", color = C.Sub, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
-                ChoiceRow(listOf("10" to "10", "20" to "20", "30" to "30", "40" to "40"), p.groupSize.toString()) { v ->
+                ChoiceRow(listOf("10" to "10", "25" to "25", "35" to "35", "50" to "50"), p.groupSize.toString()) { v ->
                     change { putInt("groupSize", v.toInt()) }
                 }
                 Spacer(Modifier.height(6.dp))

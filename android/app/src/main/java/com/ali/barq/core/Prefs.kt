@@ -27,7 +27,7 @@ object Prefs {
         val warpEndpoint: String,
     )
 
-    private val _state = MutableStateFlow(Snapshot("free:auto", 20, "cloudflare", false, true, false, false, false, false, "off", emptySet(), false, true, "auto"))
+    private val _state = MutableStateFlow(Snapshot("free:auto", 25, "cloudflare", false, true, false, false, false, false, "off", emptySet(), false, true, "auto"))
     val state: StateFlow<Snapshot> get() = _state
 
     fun init(ctx: Context) {
@@ -38,7 +38,7 @@ object Prefs {
     private fun refresh() {
         _state.value = Snapshot(
             selection = sp.getString("selection", "free:auto") ?: "free:auto",
-            groupSize = sp.getInt("groupSize", 20),
+            groupSize = sp.getInt("groupSize", 25),
             remoteDns = sp.getString("remoteDns", "cloudflare") ?: "cloudflare",
             ipv6 = sp.getBoolean("ipv6", false),
             bypassLan = sp.getBoolean("bypassLan", true),

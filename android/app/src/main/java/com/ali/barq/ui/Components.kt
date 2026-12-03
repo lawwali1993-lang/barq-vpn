@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -135,10 +136,10 @@ fun ChoiceRow(options: List<Pair<String, String>>, selected: String, onSelect: (
                     .background(if (on) C.Amber.copy(alpha = 0.18f) else C.Card2)
                     .border(1.dp, if (on) C.Amber else C.Line, RoundedCornerShape(12.dp))
                     .clickable { onSelect(value) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 10.dp, horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (on) C.Amber else C.Sub, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(label, color = if (on) C.Amber else C.Sub, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center, lineHeight = 15.sp)
             }
         }
     }

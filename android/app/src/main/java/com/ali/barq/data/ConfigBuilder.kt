@@ -5,6 +5,7 @@ object ConfigBuilder {
 
     const val GROUP_TAG = "proxy"
     const val TEST_URL = "https://www.gstatic.com/generate_204"
+    const val GUARD_TAG = "guard"
 
     data class Options(
         val remoteDns: String = "cloudflare",   // cloudflare | google | quad9 | adguard
@@ -30,7 +31,12 @@ object ConfigBuilder {
             if (o.tlsFragment) applyFragment(m)
             if (m["type"] == "wireguard") endpoints.add(m) else outbounds.add(m)
         }
-        val tags = proxies.map { it.first }
+        val tags = ArrayList(proxies.map { it.first })
+        if (tags.size == 1) {
+            // sing-box only reports groups with 2+ members; this unreachable guard is never selected
+            outbounds.add(linkedMapOf("type" to "socks", "tag" to GUARD_TAG, "server" to "127.0.0.1", "server_port" to 9))
+            tags.add(GUARD_TAG)
+        }
         outbounds.add(
             linkedMapOf(
                 "type" to "urltest",

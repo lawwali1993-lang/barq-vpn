@@ -149,6 +149,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         if (commandServer == null) return@withLock
         try {
             Vpn.phase.value = Vpn.Phase.CONNECTING
+            Vpn.error.value = ""
             Vpn.exit.value = null
             Vpn.items.value = emptyList()
             batch = 0
@@ -223,8 +224,9 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private suspend fun rotate(carry: List<com.ali.barq.data.Node>): Boolean {
         if (!(currentHasMore && batch < Connector.MAX_BATCHES - 1)) {
             Vpn.message.value = ""
-            Vpn.error.value = "لم يستجب أي سيرفر. جرّب دولة أخرى أو WARP، أو حدّث القائمة."
+            Vpn.error.value = "لم يستجب أي سيرفر في هذا الموقع، فقطعتُ الاتصال حتى لا يتعطل الإنترنت. جرّب دولة أخرى أو WARP أو حدّث القائمة."
             Log.i("BARQ_E2E", "NOSERVER batch=$batch")
+            scope.launch { stopVpn() }
             return false
         }
         batch++

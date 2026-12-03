@@ -72,6 +72,7 @@ class StatusClient : CommandClientHandler {
             val items = g.items
             while (items.hasNext()) {
                 val item = items.next() ?: continue
+                if (item.tag == ConfigBuilder.GUARD_TAG) continue
                 list.add(Vpn.Item(item.tag, Vpn.tagMap[item.tag], item.urlTestDelay, item.urlTestTime > 0))
             }
             Vpn.items.value = list

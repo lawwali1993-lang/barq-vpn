@@ -56,7 +56,7 @@ object Connector {
                 val pool = ServerStore.free.value.filter { cc == "auto" || it.country == cc }
                 if (pool.isEmpty()) throw IllegalStateException("لا توجد سيرفرات لهذه الدولة حالياً. حدّث القائمة أو اختر دولة أخرى.")
                 if (batch == 0) freshen(pool)
-                val ordered = order(pool)
+                val ordered = if (cc == "auto") diverse(pool) else order(pool)
                 nodes = withCarry(carry, ordered.drop(batch * size).take(size))
                 hasMore = ordered.size > (batch + 1) * size
             }
@@ -78,6 +78,25 @@ object Connector {
         }
         if (nodes.isEmpty()) throw IllegalStateException("لم يبق سيرفرات لتجربتها. حدّث القائمة واختر دولة أخرى.")
         return build(nodes, selectionLabel(sel), hasMore)
+    }
+
+    /** For "fastest overall": verified servers first, then the best of every country in turn, so one bad region cannot fill a batch. */
+    private fun diverse(pool: List<Node>): List<Node> {
+        val now = System.currentTimeMillis()
+        val verified = order(pool).filter { it.okAt > 0 && now - it.okAt < 24 * HOUR && it.badAt <= it.okAt }
+        val vkeys = verified.map { it.key }.toHashSet()
+        val groups = pool.filter { it.key !in vkeys }.groupBy { it.country }
+            .map { (_, l) -> order(l) }
+            .sortedByDescending { l -> l.count { it.ping > 0 && !it.cdn } }
+        val out = ArrayList<Node>(pool.size)
+        out.addAll(verified)
+        val iters = groups.map { it.iterator() }
+        var any = true
+        while (any) {
+            any = false
+            for (it in iters) if (it.hasNext()) { out.add(it.next()); any = true }
+        }
+        return out
     }
 
     private fun withCarry(carry: List<Node>, batchNodes: List<Node>): List<Node> {

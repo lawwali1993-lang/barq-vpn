@@ -37,10 +37,17 @@
   ],
   "outbounds": [
     {
+      "type": "socks",
+      "tag": "guard",
+      "server": "127.0.0.1",
+      "server_port": 9
+    },
+    {
       "type": "urltest",
       "tag": "proxy",
       "outbounds": [
-        "s0"
+        "s0",
+        "guard"
       ],
       "url": "https://www.gstatic.com/generate_204",
       "interval": "3m",

@@ -29,8 +29,9 @@ object Warp {
     )
 
     private val API = listOf(
-        Triple("https://api.cloudflareclient.com/v0a1922/reg", "a-6.3-1922", "okhttp/3.12.1"),
+        Triple("https://api.cloudflareclient.com/v0a5641/reg", "a-6.38.9-5641", "1.1.1.1/6.38.9-5641 (Android 16.0.0)"),
         Triple("https://api.cloudflareclient.com/v0a2158/reg", "a-6.11-2158", "okhttp/3.12.1"),
+        Triple("https://api.cloudflareclient.com/v0a1922/reg", "a-6.3-1922", "okhttp/3.12.1"),
     )
 
     /** Registers a new device and returns a wireguard:// link (endpoint is substituted later). */
@@ -46,7 +47,10 @@ object Warp {
                 "model" to "PC",
                 "type" to "Android",
                 "locale" to "en_US",
-                "serial_number" to UUID.randomUUID().toString().replace("-", "").take(16),
+                "serial_number" to "",
+                "os_version" to "16.0.0",
+                "key_type" to "curve25519",
+                "tunnel_type" to "wireguard",
             )
         )
         var lastErr = "unknown"
