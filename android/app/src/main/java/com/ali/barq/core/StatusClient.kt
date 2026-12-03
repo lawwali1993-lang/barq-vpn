@@ -21,6 +21,7 @@ class StatusClient : CommandClientHandler {
         val options = CommandClientOptions()
         options.addCommand(Libbox.CommandStatus)
         options.addCommand(Libbox.CommandGroup)
+        if (com.ali.barq.BuildConfig.E2E) options.addCommand(Libbox.CommandLog)
         options.statusInterval = 1_000_000_000L
         val c = CommandClient(this, options)
         try {
@@ -49,7 +50,13 @@ class StatusClient : CommandClientHandler {
 
     override fun clearLogs() {}
 
-    override fun writeLogs(messageList: LogIterator?) {}
+    override fun writeLogs(messageList: LogIterator?) {
+        val it = messageList ?: return
+        while (it.hasNext()) {
+            val e = it.next() ?: continue
+            Log.i("BARQ_CORE", e.message ?: "")
+        }
+    }
 
     override fun writeStatus(message: StatusMessage?) {
         val m = message ?: return

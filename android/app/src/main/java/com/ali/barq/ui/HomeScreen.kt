@@ -150,6 +150,14 @@ fun HomeScreen(onToggle: () -> Unit, onPickLocation: () -> Unit) {
                             Text("جاري التحقق…", color = C.Sub, fontSize = 13.sp)
                         }
                     }
+                    val wanted = prefs.selection.removePrefix("free:")
+                    val e2 = exit
+                    if (prefs.selection.startsWith("free:") && wanted != "auto" && wanted.length == 2 && wanted != Countries.CDN && e2 != null && e2.cc.isNotEmpty() && e2.cc != wanted) {
+                        Text(
+                            "ℹ️ السيرفر أعلن أنه في ${Countries.nameAr(wanted)} لكن خروجك الفعلي من ${Countries.nameAr(e2.cc)}. صحّح برق تصنيفه، وجرّب «تغيير» لاختيار غيره.",
+                            color = C.Sub, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))

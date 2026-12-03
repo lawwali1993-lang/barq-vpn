@@ -84,9 +84,13 @@ class MainActivity : ComponentActivity() {
                 cmd == "speed" -> ServerStore.scope.launch {
                     try {
                         val t0 = System.nanoTime()
-                        val body = com.ali.barq.core.Http.get("https://speed.cloudflare.com/__down?bytes=10000000", 60000, maxBytes = 11_000_000)
+                        val bytes = try {
+                            com.ali.barq.core.Http.download("https://proof.ovh.net/files/10Mb.dat", 10_000_000)
+                        } catch (e: Exception) {
+                            com.ali.barq.core.Http.download("https://nbg1-speed.hetzner.com/100MB.bin", 10_000_000)
+                        }
                         val sec = (System.nanoTime() - t0) / 1e9
-                        Log.i("BARQ_E2E", "SPEED bytes=${body.length} sec=${"%.2f".format(sec)} mbps=${"%.1f".format(body.length * 8 / sec / 1e6)}")
+                        Log.i("BARQ_E2E", "SPEED bytes=$bytes sec=${"%.2f".format(sec)} mbps=${"%.1f".format(bytes * 8 / sec / 1e6)}")
                     } catch (e: Exception) {
                         Log.i("BARQ_E2E", "SPEED failed ${e.message}")
                     }

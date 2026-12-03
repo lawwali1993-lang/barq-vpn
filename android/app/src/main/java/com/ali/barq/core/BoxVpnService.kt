@@ -255,6 +255,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (ip.isNotEmpty()) {
                     Vpn.exit.value = Vpn.Exit(ip, if (cc == "XX" || cc == "T1") "" else cc)
                     val node = Vpn.currentItem()?.node
+                    if (node != null && cc.length == 2 && cc != "XX" && cc != "T1") ServerStore.recordExitCountry(node, cc)
                     Log.i("BARQ_E2E", "EXIT ip=$ip cc=$cc sel=${Prefs.s.selection} via=${node?.protoLabel}/${node?.transport} name=${node?.name} working=${Vpn.items.value.count { it.delay > 0 }}/${Vpn.items.value.size}")
                     return true
                 }

@@ -99,7 +99,8 @@ object Connector {
         val verified = rest.filter { it.okAt > 0 && now - it.okAt < 24 * HOUR }.sortedBy { it.okDelay }
         val vkeys = verified.map { it.key }.toHashSet()
         val others = rest.filter { it.key !in vkeys }
-        val alive = others.filter { it.ping > 0 }.sortedBy { it.ping }
+        // direct servers first: a CDN edge always answers TCP quickly even when the server behind it is dead
+        val alive = others.filter { it.ping > 0 && !it.cdn }.sortedBy { it.ping } + others.filter { it.ping > 0 && it.cdn }.shuffled()
         val untested = others.filter { it.ping == Node.PING_UNTESTED && !it.udpBased }.shuffled()
         val udp = others.filter { it.udpBased && it.ping == Node.PING_UNTESTED }.shuffled()
         val out = ArrayList<Node>(pool.size)

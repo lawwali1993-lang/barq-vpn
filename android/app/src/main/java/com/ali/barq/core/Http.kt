@@ -58,6 +58,29 @@ object Http {
         }
     }
 
+    /** Downloads up to [maxBytes] and returns the number of bytes received (for speed tests). */
+    fun download(url: String, maxBytes: Long, timeoutMs: Int = 60000): Long {
+        val c = URL(url).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = timeoutMs
+            c.readTimeout = timeoutMs
+            c.setRequestProperty("User-Agent", UA)
+            if (c.responseCode !in 200..299) throw IllegalStateException("HTTP ${c.responseCode}")
+            var total = 0L
+            c.inputStream.use { input ->
+                val buf = ByteArray(64 * 1024)
+                while (total < maxBytes) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                }
+            }
+            return total
+        } finally {
+            c.disconnect()
+        }
+    }
+
     /** raw.githubusercontent.com → jsDelivr mirror, used when GitHub is unreachable. */
     fun mirrorOf(url: String): String? {
         val prefix = "https://raw.githubusercontent.com/"

@@ -53,7 +53,11 @@ object Warp {
         for ((url, ver, ua) in API) {
             try {
                 val (code, text) = Http.post(url, body, mapOf("CF-Client-Version" to ver, "User-Agent" to ua), 20000)
-                if (code !in 200..299) { lastErr = "HTTP $code"; continue }
+                if (code !in 200..299) {
+                    lastErr = "HTTP $code"
+                    if (com.ali.barq.BuildConfig.E2E) android.util.Log.i("BARQ_E2E", "WARP api=$url http=$code body=${text.take(300)}")
+                    continue
+                }
                 val root = Json.parseObject(text) ?: run { lastErr = "bad response"; null } ?: continue
                 @Suppress("UNCHECKED_CAST")
                 val config = root["config"] as? Map<String, Any?> ?: run { lastErr = "no config"; null } ?: continue
@@ -75,6 +79,7 @@ object Warp {
                 sb.append("&mtu=1280")
                 if (reserved.size == 3) sb.append("&reserved=").append(reserved.joinToString(","))
                 sb.append("#").append(LinkParser.enc("Cloudflare WARP"))
+                if (com.ali.barq.BuildConfig.E2E) android.util.Log.i("BARQ_E2E", "WARP registered api=$url v4=$v4 v6=$v6 reserved=$reserved peer=$peerKey")
                 return@withContext sb.toString()
             } catch (e: Exception) {
                 lastErr = e.message ?: e.javaClass.simpleName

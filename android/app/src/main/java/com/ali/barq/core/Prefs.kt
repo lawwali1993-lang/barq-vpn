@@ -79,6 +79,7 @@ object Prefs {
             tlsFragment = it.tlsFragment,
             blockQuic = it.blockQuic,
             blockAds = it.blockAds,
+            logLevel = if (com.ali.barq.BuildConfig.E2E) "info" else "warn",
         )
     }
 }

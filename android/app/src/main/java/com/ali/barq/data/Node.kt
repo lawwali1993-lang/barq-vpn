@@ -19,6 +19,8 @@ data class Node(
     var okDelay: Int = 0,
     /** Last time the core's url test failed through this server. */
     var badAt: Long = 0L,
+    /** Server address is a CDN edge (TCP ping is meaningless, real location unknown until connected). */
+    var cdn: Boolean = false,
 ) {
     /** UDP-based protocols cannot be measured with a TCP connect; sing-box measures them after connecting. */
     val udpBased: Boolean get() = proto == "hysteria2" || proto == "tuic" || proto == "wireguard"

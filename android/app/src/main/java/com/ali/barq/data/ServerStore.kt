@@ -83,7 +83,7 @@ object ServerStore {
                     transport = p[7], security = p[8], key = p[9], country = p[0], source = p[3],
                     ping = p[1].toIntOrNull() ?: Node.PING_UNTESTED, pingAt = p[2].toLongOrNull() ?: 0L,
                     okAt = p.getOrNull(12)?.toLongOrNull() ?: 0L, okDelay = p.getOrNull(13)?.toIntOrNull() ?: 0,
-                    badAt = p.getOrNull(14)?.toLongOrNull() ?: 0L,
+                    badAt = p.getOrNull(14)?.toLongOrNull() ?: 0L, cdn = p.getOrNull(15) == "1",
                 )
             )
         }
@@ -98,7 +98,7 @@ object ServerStore {
                     .append(clean(n.source)).append('\t').append(n.proto).append('\t').append(clean(n.host)).append('\t')
                     .append(n.port.toString()).append('\t').append(clean(n.transport)).append('\t').append(clean(n.security)).append('\t')
                     .append(n.key).append('\t').append(clean(n.name)).append('\t').append(clean(n.link)).append('\t')
-                    .append(n.okAt.toString()).append('\t').append(n.okDelay.toString()).append('\t').append(n.badAt.toString()).append('\n')
+                    .append(n.okAt.toString()).append('\t').append(n.okDelay.toString()).append('\t').append(n.badAt.toString()).append('\t').append(if (n.cdn) "1" else "0").append('\n')
             }
         }
         tmp.renameTo(File(dir, name))
@@ -181,7 +181,7 @@ object ServerStore {
                     if (merged.containsKey(n.key)) continue
                     val old = previous[n.key]
                     n.country = Countries.fromName(n.name).ifEmpty { old?.country ?: "" }
-                    if (old != null) { n.ping = old.ping; n.pingAt = old.pingAt; n.okAt = old.okAt; n.okDelay = old.okDelay; n.badAt = old.badAt }
+                    if (old != null) { n.ping = old.ping; n.pingAt = old.pingAt; n.okAt = old.okAt; n.okDelay = old.okDelay; n.badAt = old.badAt; n.cdn = old.cdn; if (old.okAt > 0) n.country = old.country }
                     merged[n.key] = n
                 }
             }
@@ -227,7 +227,7 @@ object ServerStore {
     private fun tcpPing(n: Node, timeout: Int): Int {
         return try {
             val addr = InetAddress.getByName(n.host)
-            addr.hostAddress?.let { resolved[n.host] = it }
+            addr.hostAddress?.let { resolved[n.host] = it; n.cdn = Countries.isCdnIp(it) }
             Socket().use { s ->
                 protector?.invoke(s)
                 val t0 = System.nanoTime()
@@ -366,6 +366,14 @@ object ServerStore {
         for ((n, delay) in results) {
             if (delay > 0) { n.okAt = now; n.okDelay = delay } else n.badAt = now
         }
+        touch()
+        scope.launch { saveFree(); saveMine() }
+    }
+
+    /** The exit country measured through a server is the truth; it overrides what the server name claimed. */
+    fun recordExitCountry(n: Node, cc: String) {
+        if (cc.length != 2 || n.source == "warp" || n.country == cc) return
+        n.country = cc
         touch()
         scope.launch { saveFree(); saveMine() }
     }
