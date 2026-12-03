@@ -31,7 +31,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: libbox-out
-          key: libbox-${{ env.SING_BOX_VERSION }}-arm64-arm-r1
+          key: libbox-${{ env.SING_BOX_VERSION }}-arm64-arm-amd64-r2
 
       - name: Setup Go
         if: steps.libbox.outputs.cache-hit != 'true'
@@ -67,7 +67,7 @@ jobs:
           export PATH="$PATH:$(go env GOPATH)/bin:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           VER="${SING_BOX_VERSION#v}"
           gomobile bind -v -o ../libbox-out/libbox.aar \
-            -target android/arm64,android/arm -androidapi 23 \
+            -target android/arm64,android/arm,android/amd64 -androidapi 23 \
             -javapkg=io.nekohasekai -libname=box \
             -trimpath -buildvcs=false \
             -ldflags "-X github.com/sagernet/sing-box/constant.Version=$VER -X internal/godebug.defaultGODEBUG=multipathtcp=0 -s -w -buildid= -checklinkname=0" \
@@ -80,7 +80,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: libbox-out
-          key: libbox-${{ env.SING_BOX_VERSION }}-arm64-arm-r1
+          key: libbox-${{ env.SING_BOX_VERSION }}-arm64-arm-amd64-r2
 
       - name: Use libbox
         run: |
@@ -184,3 +184,54 @@ jobs:
           ./sing-box version
           for f in tools/samples/*.json; do echo "== $f"; ./sing-box check -c "$f"; done
           echo "all configs valid"
+
+  # Real end-to-end test: the app connects on an Android emulator and reports the exit IP.
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Restore libbox cache
+        uses: actions/cache/restore@v4
+        with:
+          path: libbox-out
+          key: libbox-${{ env.SING_BOX_VERSION }}-arm64-arm-amd64-r2
+          fail-on-cache-miss: true
+      - run: mkdir -p android/app/libs && cp libbox-out/libbox.aar android/app/libs/
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Build test APK (x86_64 + test commands)
+        run: gradle -p android assembleRelease -Pe2e=true --no-daemon
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          disk-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tools/e2e.sh > e2e-run.txt 2>&1; cat e2e-run.txt
+      - name: Publish screenshots and logs (branch e2e)
+        if: always()
+        run: |
+          mkdir -p e2e-out && cp e2e-run.txt e2e-out/ 2>/dev/null || true
+          cd e2e-out
+          git init -q
+          git config user.name "barq-e2e-bot"; git config user.email "barq-e2e-bot@users.noreply.github.com"
+          git checkout -q -b e2e
+          git add -A
+          git commit -q -m "e2e run ${{ github.run_number }}" || exit 0
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" e2e

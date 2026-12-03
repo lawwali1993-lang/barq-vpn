@@ -5,6 +5,8 @@ plugins {
 }
 
 def runNo = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer
+// -Pe2e=true builds a test APK that also runs on x86_64 emulators and accepts test commands
+def e2e = project.hasProperty('e2e')
 
 android {
     namespace 'com.ali.barq'
@@ -15,7 +17,11 @@ android {
         targetSdk 35
         versionCode runNo
         versionName "1.0." + runNo
-        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        ndk {
+            if (e2e) abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+            else abiFilters 'arm64-v8a', 'armeabi-v7a'
+        }
+        buildConfigField 'boolean', 'E2E', e2e ? 'true' : 'false'
     }
     // Signing key is never committed: CI writes it from the BARQ_SIGNING secret.
     def ksPath = System.getenv('BARQ_KEYSTORE_FILE') ?: rootProject.file('keystore/barq.jks').path

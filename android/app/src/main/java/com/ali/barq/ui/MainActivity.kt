@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
+import com.ali.barq.BuildConfig
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -28,7 +30,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,6 +41,7 @@ import androidx.lifecycle.lifecycleScope
 import com.ali.barq.core.Prefs
 import com.ali.barq.core.Vpn
 import com.ali.barq.data.ServerStore
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -48,6 +51,7 @@ class MainActivity : ComponentActivity() {
         if (VpnService.prepare(this) == null) Vpn.start(this) else toast(this, "يجب السماح بإنشاء اتصال VPN")
     }
     private val notifyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val navTab = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,6 +74,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        val cmd = intent?.getStringExtra("barq_e2e")
+        if (BuildConfig.E2E && cmd != null) {
+            Log.i("BARQ_E2E", "command $cmd")
+            when {
+                cmd.startsWith("connect:") -> { Prefs.setSelection(cmd.removePrefix("connect:")); if (Vpn.isActive) Vpn.reload(this) else connect() }
+                cmd == "stop" -> Vpn.stop(this)
+                cmd.startsWith("tab:") -> navTab.value = cmd.removePrefix("tab:").toIntOrNull() ?: 0
+            }
+            return
+        }
         val text = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -104,11 +118,11 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root() {
-        var tab by remember { mutableIntStateOf(0) }
+        val tab by navTab.collectAsState()
         var apps by remember { mutableStateOf(false) }
 
         BackHandler(enabled = apps || tab != 0) {
-            if (apps) apps = false else tab = 0
+            if (apps) apps = false else navTab.value = 0
         }
 
         Box(Modifier.fillMaxSize().background(C.bgBrush)) {
@@ -117,18 +131,18 @@ class MainActivity : ComponentActivity() {
                     if (apps) {
                         AppsPicker { apps = false }
                     } else when (tab) {
-                        0 -> HomeScreen(onToggle = { toggle() }, onPickLocation = { tab = 1 })
-                        1 -> LocationsScreen(onChoose = { choose(it); tab = 0 })
-                        2 -> MyServersScreen(onChoose = { choose(it); tab = 0 })
+                        0 -> HomeScreen(onToggle = { toggle() }, onPickLocation = { navTab.value = 1 })
+                        1 -> LocationsScreen(onChoose = { choose(it); navTab.value = 0 })
+                        2 -> MyServersScreen(onChoose = { choose(it); navTab.value = 0 })
                         else -> SettingsScreen(onOpenApps = { apps = true })
                     }
                 }
                 if (!apps) {
                     NavigationBar(containerColor = C.Card) {
-                        NavItem(tab == 0, Icons.Filled.Home, "الرئيسية") { tab = 0 }
-                        NavItem(tab == 1, Icons.Filled.Place, "المواقع") { tab = 1 }
-                        NavItem(tab == 2, Icons.Filled.Star, "سيرفراتي") { tab = 2 }
-                        NavItem(tab == 3, Icons.Filled.Settings, "الإعدادات") { tab = 3 }
+                        NavItem(tab == 0, Icons.Filled.Home, "الرئيسية") { navTab.value = 0 }
+                        NavItem(tab == 1, Icons.Filled.Place, "المواقع") { navTab.value = 1 }
+                        NavItem(tab == 2, Icons.Filled.Star, "سيرفراتي") { navTab.value = 2 }
+                        NavItem(tab == 3, Icons.Filled.Settings, "الإعدادات") { navTab.value = 3 }
                     }
                 }
             }

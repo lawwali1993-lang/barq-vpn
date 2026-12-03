@@ -169,6 +169,7 @@ object ServerStore {
             return@withContext free.value.size
         }
         lastError.value = ""
+        Log.i("BARQ_E2E", "FREE loaded=${merged.size} perSource=" + results.joinToString(",") { it.size.toString() })
         free.value = merged.values.toList()
         Prefs.putLong("freeUpdatedAt", System.currentTimeMillis())
         saveFree()
@@ -188,6 +189,7 @@ object ServerStore {
         pingNodes(pick.take(1500), "قياس سرعة السيرفرات…")
         geoLookup(free.value)
         saveFree()
+        Log.i("BARQ_E2E", "PING alive=${free.value.count { it.ping > 0 }} pinged=${pick.size.coerceAtMost(1500)} countries=${free.value.filter { it.ping > 0 }.groupBy { it.country }.size}")
     }
 
     private fun rank(n: Node): Int = when {

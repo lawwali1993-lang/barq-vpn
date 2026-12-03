@@ -123,11 +123,13 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             apply(plan)
             Vpn.phase.value = Vpn.Phase.CONNECTED
             Vpn.startedAt.value = System.currentTimeMillis()
+            Log.i("BARQ_E2E", "STARTED sel=${Prefs.s.selection} servers=${plan.tags.size}")
             status.connect()
             startWatch()
             startNotifyLoop()
         } catch (e: Throwable) {
             Log.e(TAG, "start failed", e)
+            Log.i("BARQ_E2E", "FAIL ${e.message}")
             fail(e.message ?: e.javaClass.simpleName)
         }
     }
@@ -176,6 +178,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 val ok = items.any { it.delay > 0 }
                 if (ok) {
                     Vpn.message.value = ""
+                    Log.i("BARQ_E2E", "OK after ${waited}s batch=$batch delays=" + items.filter { it.delay > 0 }.joinToString(",") { it.delay.toString() })
                     checkExit()
                     break
                 }
@@ -183,6 +186,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 if ((allTested && waited >= 6) || waited >= 25) {
                     if (currentHasMore && batch < Connector.MAX_BATCHES - 1) {
                         batch++
+                        Log.i("BARQ_E2E", "ROTATE to batch $batch")
                         Vpn.message.value = "السيرفرات السابقة لا تعمل — تجربة مجموعة أخرى (${batch + 1})…"
                         val switched = lock.withLock {
                             try { apply(Connector.prepare(batch)); true } catch (e: Throwable) {
@@ -196,6 +200,7 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     } else {
                         Vpn.message.value = ""
                         Vpn.error.value = "لم يستجب أي سيرفر. جرّب دولة أخرى أو WARP، أو حدّث القائمة."
+                        Log.i("BARQ_E2E", "NOSERVER batch=$batch")
                         break
                     }
                 }
@@ -213,6 +218,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 val cc = map["loc"] ?: ""
                 if (ip.isNotEmpty()) {
                     Vpn.exit.value = Vpn.Exit(ip, if (cc == "XX" || cc == "T1") "" else cc)
+                    val node = Vpn.selectedNode
+                    Log.i("BARQ_E2E", "EXIT ip=$ip cc=$cc sel=${Prefs.s.selection} via=${node?.protoLabel}/${node?.transport} name=${node?.name} working=${Vpn.items.value.count { it.delay > 0 }}/${Vpn.items.value.size}")
                     return
                 }
             } catch (e: Exception) {
