@@ -88,12 +88,13 @@ jobs:
           cp libbox-out/libbox.aar android/app/libs/
           ls -la android/app/libs
 
-      - name: Upload libbox API sources
-        uses: actions/upload-artifact@v4
-        with:
-          name: libbox-api
-          path: libbox-out/libbox-sources.jar
-          retention-days: 5
+      - name: Show libbox Java API
+        run: |
+          mkdir -p /tmp/lbsrc && cd /tmp/lbsrc && unzip -o -q "$GITHUB_WORKSPACE/libbox-out/libbox-sources.jar"
+          for c in PlatformInterface TunOptions CommandServer CommandServerHandler CommandClient CommandClientHandler CommandClientOptions OverrideOptions SetupOptions LocalDNSTransport ExchangeContext StatusMessage OutboundGroup OutboundGroupItem StringIterator; do
+            f=io/nekohasekai/libbox/$c.java; [ -f "$f" ] && { echo "=== $c"; grep -E "public .*\(|public .*;" "$f" | grep -v "^\s*//" | head -60; }
+          done
+          echo "=== Libbox statics"; grep -E "public static" io/nekohasekai/libbox/Libbox.java | head -80
 
       # ---------- APK ----------
       - uses: gradle/actions/setup-gradle@v4
