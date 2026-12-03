@@ -180,6 +180,8 @@ class BoxVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             while (isActive) {
                 delay(1000)
                 waited++
+                // re-test every 6s: a fresh WARP key or a waking server often answers on the second try
+                if (waited % 6 == 0) status.urlTest()
                 val items = Vpn.items.value
                 val working = items.filter { it.delay > 0 }
                 val allTested = items.isNotEmpty() && items.all { it.tested }
